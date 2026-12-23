@@ -1,27 +1,15 @@
-# Build artifacts
-*.exe
-*.dll
-*.obj
-*.o
-*.pdb
-*.ilk
-build/
-out/
-
-# IDE files
+# .NET / Visual Studio
+bin/
+obj/
+publish/
 .vs/
-.vscode/
-.idea/
-
-# Temporary files
-*.tmp
-*.bak
+*.user
+*.suo
+*.cache
 *.log
-*.bundle
+*.pdb
+
+# Local temp / OS
 Thumbs.db
 Desktop.ini
 .DS_Store
-
-# Local configuration and credentials
-.env
-.env.*
