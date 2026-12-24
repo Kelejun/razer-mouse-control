@@ -20,7 +20,7 @@
 
 - Windows 10（19041+）或 Windows 11（x64 / ARM64）
 - [.NET 9 Runtime](https://dotnet.microsoft.com/)（开发编译需 .NET 9 SDK）
-- Windows App SDK 1.6 Runtime
+- Windows App SDK 2.x Runtime
 
 ## 构建方式
 

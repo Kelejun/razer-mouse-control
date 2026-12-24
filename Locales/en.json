@@ -40,6 +40,6 @@
   "panel.settings.lowBatteryThreshold": "Low battery threshold (%)",
   "panel.settings.allowHardwareWrites": "Allow DPI & polling rate changes",
   "osd.sensitivity": "Mouse sensitivity",
-  "osd.lowBattery": "Low battery",
+  "osd.lowBattery": "Mouse battery low",
   "osd.lowBatteryDetail": "Replace your mouse battery soon."
 }

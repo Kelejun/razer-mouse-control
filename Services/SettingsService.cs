@@ -70,7 +70,7 @@ public sealed class SettingsService
     private static void Normalize(AppSettings s)
     {
         s.Language = string.IsNullOrWhiteSpace(s.Language) ? "auto" : s.Language.Trim();
-        s.RefreshIntervalSeconds = Math.Clamp(s.RefreshIntervalSeconds, 15, 3600);
+        s.RefreshIntervalSeconds = Math.Clamp(s.RefreshIntervalSeconds, 5, 3600);
         s.ReconnectIntervalSeconds = Math.Clamp(s.ReconnectIntervalSeconds, 1, 30);
         s.LowBatteryThreshold = Math.Clamp(s.LowBatteryThreshold, 1, 100);
         s.DpiPollIntervalMs = Math.Clamp(s.DpiPollIntervalMs, 50, 5000);

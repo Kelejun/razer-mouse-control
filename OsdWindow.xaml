@@ -2,30 +2,129 @@
     x:Class="RazerMouseControl.OsdWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Border
+    <Window.SystemBackdrop>
+        <DesktopAcrylicBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid
         x:Name="RootCard"
-        Background="#E61C1C1F"
-        BorderBrush="#33FFFFFF"
-        BorderThickness="1"
-        CornerRadius="14"
-        Padding="20,14">
-        <StackPanel Spacing="4" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock
-                x:Name="SubtitleText"
-                FontSize="12"
-                Foreground="#B3FFFFFF"
-                HorizontalAlignment="Center" />
-            <TextBlock
-                x:Name="PrimaryText"
-                FontSize="30"
-                FontWeight="SemiBold"
-                Foreground="White"
-                HorizontalAlignment="Center" />
-            <TextBlock
-                x:Name="FooterText"
-                FontSize="11"
-                Foreground="#99FFFFFF"
-                HorizontalAlignment="Center" />
-        </StackPanel>
-    </Border>
+        Background="#E6141418">
+        <!-- Subtle top sheen line -->
+        <Border
+            Height="1"
+            VerticalAlignment="Top"
+            Background="#1AFFFFFF" />
+
+        <!-- Left accent bar -->
+        <Border
+            x:Name="AccentBar"
+            Width="3.5"
+            HorizontalAlignment="Left"
+            Margin="0,14,0,14"
+            CornerRadius="2"
+            Background="{StaticResource RazerGreenBrush}" />
+
+        <Grid
+            Padding="18,14,18,14"
+            ColumnSpacing="14"
+            VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Icon Badge -->
+            <Border
+                x:Name="IconBadge"
+                Width="44"
+                Height="44"
+                CornerRadius="12"
+                VerticalAlignment="Center"
+                Background="{StaticResource RazerGreenTintBrush}"
+                BorderBrush="#2E44D62C"
+                BorderThickness="1">
+                <FontIcon
+                    x:Name="OsdIcon"
+                    Glyph="&#xE962;"
+                    FontSize="20"
+                    Foreground="{StaticResource RazerGreenBrush}"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center" />
+            </Border>
+
+            <!-- Main Text Content -->
+            <StackPanel
+                Grid.Column="1"
+                Spacing="1"
+                VerticalAlignment="Center">
+                <TextBlock
+                    x:Name="SubtitleText"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Foreground="#A1A1AA"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1" />
+                <TextBlock
+                    x:Name="PrimaryText"
+                    FontSize="24"
+                    FontWeight="Bold"
+                    Foreground="#F4F4F5"
+                    LineHeight="28"
+                    TextTrimming="CharacterEllipsis"
+                    MaxLines="1" />
+                <TextBlock
+                    x:Name="FooterText"
+                    FontSize="11.5"
+                    Foreground="#8F8F98"
+                    TextWrapping="Wrap"
+                    MaxLines="2"
+                    Margin="0,1,0,0" />
+            </StackPanel>
+
+            <!-- Right Meta / Battery Pill -->
+            <StackPanel
+                x:Name="MetaPanel"
+                Grid.Column="2"
+                Spacing="4"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Right">
+                <Border
+                    x:Name="MetaChipPrimary"
+                    CornerRadius="6"
+                    Padding="8,3"
+                    Background="#18FFFFFF"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="MetaPrimaryText"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Foreground="#D4D4D8" />
+                </Border>
+                <Border
+                    x:Name="MetaChipSecondary"
+                    CornerRadius="6"
+                    Padding="8,3"
+                    Background="#18FFFFFF"
+                    Visibility="Collapsed">
+                    <TextBlock
+                        x:Name="MetaSecondaryText"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Foreground="#A1A1AA" />
+                </Border>
+                <ProgressBar
+                    x:Name="OsdBatteryBar"
+                    Width="54"
+                    Height="6"
+                    Minimum="0"
+                    Maximum="100"
+                    Value="0"
+                    CornerRadius="3"
+                    Foreground="{StaticResource DangerRedBrush}"
+                    Background="#26FFFFFF"
+                    Visibility="Collapsed" />
+            </StackPanel>
+        </Grid>
+    </Grid>
 </Window>

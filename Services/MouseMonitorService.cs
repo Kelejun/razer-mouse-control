@@ -124,6 +124,7 @@ public sealed class MouseMonitorService : IDisposable
                     writeState = HardwareWriteState.Pending;
                     Publish(connected, battery, batteryVerifying, dpi, pollRate, stages, writeState);
                     var actual = _hid.WriteAndVerifyDpi(reqDpi, ct, out bool verified);
+                    var previousDpi = dpi;
                     if (actual.IsValid())
                     {
                         dpi = actual;
@@ -131,7 +132,16 @@ public sealed class MouseMonitorService : IDisposable
                         lastDpiChangeUtc = DateTime.UtcNow;
                     }
                     writeState = verified ? HardwareWriteState.Idle : HardwareWriteState.DpiNotConfirmed;
-                    dirty = true;
+                    if (actual.IsValid() && actual != previousDpi && cfg.DpiOsdEnabled)
+                    {
+                        var snap = Publish(connected, battery, batteryVerifying, dpi, pollRate, stages, writeState);
+                        dirty = false;
+                        DpiChanged?.Invoke(actual, snap);
+                    }
+                    else
+                    {
+                        dirty = true;
+                    }
                 }
 
                 int reqPoll = Interlocked.Exchange(ref _requestedPollRate, 0);
@@ -177,6 +187,12 @@ public sealed class MouseMonitorService : IDisposable
                     {
                         forceMeta = true;
                         lastObservedDpi = DpiResult.Empty;
+                    }
+                    else if (!forceMeta)
+                    {
+                        int rate = _hid.ReadPollingRate(ct);
+                        if (rate > 0 && rate != pollRate)
+                            pollRate = rate;
                     }
 
                     if (battery <= cfg.LowBatteryThreshold)
@@ -263,8 +279,8 @@ public sealed class MouseMonitorService : IDisposable
                 }
 
                 int interval = cfg.DpiPollIntervalMs;
-                if (cfg.AdaptiveDpi && (DateTime.UtcNow - lastDpiChangeUtc).TotalSeconds >= 30)
-                    interval = Math.Max(interval, 750);
+                if (cfg.AdaptiveDpi && (DateTime.UtcNow - lastDpiChangeUtc).TotalSeconds >= 60)
+                    interval = Math.Max(interval, 350);
                 nextDpiPoll = DateTime.UtcNow.AddMilliseconds(interval);
             }
 

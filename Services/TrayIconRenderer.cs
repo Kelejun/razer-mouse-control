@@ -4,7 +4,7 @@ namespace RazerMouseControl.Services;
 
 /// <summary>
 /// Generates lightweight 32x32 ARGB system tray icons using pure Win32 GDI32 (no System.Drawing dependency).
-/// Renders a crisp battery-level bar with color coding, or a muted disconnected glyph.
+/// Renders a clean, minimalist anti-aliased horizontal battery glyph with color coding.
 /// </summary>
 internal static class TrayIconRenderer
 {
@@ -64,42 +64,83 @@ internal static class TrayIconRenderer
     {
         var pixels = new uint[Size * Size];
 
-        // Choose accent fill color (ARGB)
+        bool hasLevel = connected && batteryPercent >= 0;
         uint fillColor;
-        if (!connected || batteryPercent < 0)
-            fillColor = 0xFF888888; // Gray disconnected
+        if (!hasLevel)
+            fillColor = 0xFF8E8E93; // Muted gray disconnected
         else if (batteryPercent <= lowThreshold)
-            fillColor = 0xFFE84C3D; // Red low battery
+            fillColor = 0xFFEF4444; // Red low battery
         else if (batteryPercent <= 25)
-            fillColor = 0xFFF39C12; // Orange warning
+            fillColor = 0xFFF59E0B; // Amber warning
         else
             fillColor = 0xFF44D62C; // Razer green
 
-        const uint borderColor = 0xFFF0F0F0;
-        const uint bgColor = 0xCC1E1E1E;
+        uint borderColor = hasLevel ? 0xFFE4E4E7 : 0xFF9CA3AF;
+        const uint bgColor = 0xCC18181B;
 
-        // Draw vertical battery body (x: 6..25, y: 5..29) + top cap (x: 11..20, y: 2..5)
-        FillRect(pixels, 11, 2, 20, 4, borderColor);
-        FillRect(pixels, 6, 5, 25, 29, borderColor);
-        FillRect(pixels, 8, 7, 23, 27, bgColor);
+        // Clean horizontal battery geometry (centered on 32x32 canvas, crisp at 16x16).
+        const float bodyCx = 14.5f, bodyCy = 16f, bodyHw = 12f, bodyHh = 8f, bodyR = 3.5f;
+        const float stroke = 1.8f;
 
-        if (connected && batteryPercent >= 0)
+        // Terminal nub on the right side.
+        const float nubCx = 28.4f, nubCy = 16f, nubHw = 1.4f, nubHh = 3.4f, nubR = 1.2f;
+
+        // Inner fill bar bounds.
+        float innerLeft = bodyCx - bodyHw + 3.4f;
+        float innerRightMax = bodyCx + bodyHw - 3.4f;
+        float innerHalfH = bodyHh - 3.4f;
+        float fillFrac = hasLevel ? Math.Clamp(batteryPercent, 0, 100) / 100f : 0f;
+        float fillW = hasLevel && batteryPercent > 0
+            ? MathF.Max(2.2f, (innerRightMax - innerLeft) * fillFrac)
+            : 0f;
+        float fillHw = fillW * 0.5f;
+        float fillCx = innerLeft + fillHw;
+
+        for (int y = 0; y < Size; y++)
         {
-            int clamped = Math.Clamp(batteryPercent, 0, 100);
-            int maxFillH = 19; // y: 8..26
-            int fillH = Math.Max(clamped > 0 ? 2 : 0, (clamped * maxFillH + 50) / 100);
-            if (fillH > 0)
+            for (int x = 0; x < Size; x++)
             {
-                FillRect(pixels, 9, 27 - fillH, 22, 26, fillColor);
-            }
-        }
-        else
-        {
-            // Draw subtle diagonal slash for disconnected state.
-            for (int i = 0; i < 16; i++)
-            {
-                SetPx(pixels, 9 + i, 25 - i, 0xFFE84C3D);
-                SetPx(pixels, 9 + i, 24 - i, 0xFFE84C3D);
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+
+                uint dst = 0;
+
+                // Battery body (dark translucent fill + crisp light border)
+                float dBody = SdRoundedBox(px - bodyCx, py - bodyCy, bodyHw, bodyHh, bodyR);
+                float covBody = Math.Clamp(0.5f - dBody, 0f, 1f);
+                if (covBody > 0f)
+                {
+                    float covInner = Math.Clamp(0.5f - (dBody + stroke), 0f, 1f);
+                    dst = AlphaOver(dst, borderColor, covBody);
+                    if (covInner > 0f)
+                        dst = AlphaOver(dst, bgColor, covInner);
+                }
+
+                // Terminal nub
+                float dNub = SdRoundedBox(px - nubCx, py - nubCy, nubHw, nubHh, nubR);
+                float covNub = Math.Clamp(0.5f - dNub, 0f, 1f);
+                if (covNub > 0f)
+                    dst = AlphaOver(dst, borderColor, covNub);
+
+                // Solid level fill bar
+                if (fillW > 0f)
+                {
+                    float dFill = SdRoundedBox(px - fillCx, py - bodyCy, fillHw, innerHalfH, MathF.Min(1.6f, fillHw));
+                    float covFill = Math.Clamp(0.5f - dFill, 0f, 1f);
+                    if (covFill > 0f)
+                        dst = AlphaOver(dst, fillColor, covFill);
+                }
+
+                // Clean anti-aliased diagonal slash when disconnected
+                if (!hasLevel)
+                {
+                    float dSlash = SdSegment(px, py, 6.5f, 25.5f, 22.5f, 6.5f) - 1.1f;
+                    float covSlash = Math.Clamp(0.5f - dSlash, 0f, 1f);
+                    if (covSlash > 0f)
+                        dst = AlphaOver(dst, 0xFFEF4444, covSlash);
+                }
+
+                pixels[y * Size + x] = dst;
             }
         }
 
@@ -142,16 +183,37 @@ internal static class TrayIconRenderer
         return hIcon;
     }
 
-    private static void FillRect(uint[] pixels, int x0, int y0, int x1, int y1, uint color)
+    private static float SdRoundedBox(float px, float py, float hw, float hh, float r)
     {
-        for (int y = y0; y <= y1; y++)
-            for (int x = x0; x <= x1; x++)
-                SetPx(pixels, x, y, color);
+        float qx = MathF.Abs(px) - hw + r;
+        float qy = MathF.Abs(py) - hh + r;
+        float ox = MathF.Max(qx, 0f);
+        float oy = MathF.Max(qy, 0f);
+        return MathF.Sqrt(ox * ox + oy * oy) + MathF.Min(MathF.Max(qx, qy), 0f) - r;
     }
 
-    private static void SetPx(uint[] pixels, int x, int y, uint color)
+    private static float SdSegment(float px, float py, float ax, float ay, float bx, float by)
     {
-        if ((uint)x < Size && (uint)y < Size)
-            pixels[y * Size + x] = color;
+        float pax = px - ax, pay = py - ay;
+        float bax = bx - ax, bay = by - ay;
+        float h = Math.Clamp((pax * bax + pay * bay) / (bax * bax + bay * bay), 0f, 1f);
+        float dx = pax - bax * h, dy = pay - bay * h;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    private static uint AlphaOver(uint dst, uint src, float coverage)
+    {
+        float sa = ((src >> 24) & 0xFF) / 255f * coverage;
+        float da = ((dst >> 24) & 0xFF) / 255f;
+        float outA = sa + da * (1f - sa);
+        if (outA <= 0.001f) return 0;
+
+        float Ch(uint c, int shift) => ((c >> shift) & 0xFF) / 255f;
+        uint Mix(int shift) => (uint)Math.Clamp(
+            MathF.Round(((Ch(src, shift) * sa + Ch(dst, shift) * da * (1f - sa)) / outA) * 255f),
+            0f, 255f);
+
+        return ((uint)Math.Clamp(MathF.Round(outA * 255f), 0f, 255f) << 24)
+               | (Mix(16) << 16) | (Mix(8) << 8) | Mix(0);
     }
 }

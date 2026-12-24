@@ -20,7 +20,7 @@ A lightweight standalone **WinUI 3** system tray application for monitoring and 
 
 - Windows 10 (19041+) or Windows 11 (x64 or ARM64)
 - [.NET 9 Runtime](https://dotnet.microsoft.com/) (for building: .NET 9 SDK)
-- Windows App SDK 1.6 Runtime
+- Windows App SDK 2.x Runtime
 
 ## Build
 

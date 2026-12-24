@@ -3,9 +3,11 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Hosting;
 using RazerMouseControl.Models;
-using Windows.Graphics;
+using RazerMouseControl.Services;
+using Windows.Foundation;
 using Windows.UI;
 using WinRT.Interop;
 
@@ -13,18 +15,24 @@ namespace RazerMouseControl;
 
 public sealed partial class MainWindow : Window
 {
-    private const int GWL_EXSTYLE = -20;
-    private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int SW_HIDE = 0;
     private const int SW_SHOW = 5;
-    private const int PanelWidth = 340;
-    private const int PanelHeight = 400;
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    private const double PanelLogicalWidth = 368;
+    private const double MinPanelLogicalHeight = 250;
+    private const double ShowFadeMs = 160;
+    private const double HideFadeMs = 110;
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    private static readonly Color RazerGreen = Color.FromArgb(255, 68, 214, 44);
+    private static readonly Color RazerGreenTint = Color.FromArgb(36, 68, 214, 44);
+    private static readonly Color RazerGreenStroke = Color.FromArgb(52, 68, 214, 44);
+    private static readonly Color WarningAmber = Color.FromArgb(255, 245, 158, 11);
+    private static readonly Color DangerRed = Color.FromArgb(255, 239, 68, 68);
+    private static readonly Color DangerRedTint = Color.FromArgb(34, 239, 68, 68);
+    private static readonly Color DangerRedStroke = Color.FromArgb(72, 239, 68, 68);
+    private static readonly Color MutedGray = Color.FromArgb(255, 130, 130, 140);
+    private static readonly Color MutedGrayTint = Color.FromArgb(32, 160, 160, 170);
+    private static readonly Color CardStrokeDefault = Color.FromArgb(31, 255, 255, 255);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -37,16 +45,23 @@ public sealed partial class MainWindow : Window
     private readonly App _app;
     private readonly IntPtr _hwnd;
     private readonly AppWindow _appWindow;
-    private readonly List<Button> _stageButtons = [];
-    private readonly List<Button> _pollButtons = [];
-    private readonly List<TextBox> _stageInputBoxes = [];
+    private readonly WindowFade _fade;
+    private readonly List<ToggleButton> _stageButtons = [];
+    private readonly List<ToggleButton> _pollButtons = [];
+    private readonly List<NumberBox> _stageInputBoxes = [];
+
+    private double _currentLogicalHeight = MinPanelLogicalHeight;
+    private double _targetLogicalHeight = MinPanelLogicalHeight;
 
     private int[] _renderedStages = [];
     private int[] _editingBefore = [];
+    private int _activeDpi = -1;
+    private int _activeHz = -1;
     private bool _suppressPrefEvents;
     private bool _allowClose;
 
     public new bool Visible { get; private set; }
+    public IntPtr Handle => _hwnd;
 
     public MainWindow(App app)
     {
@@ -66,8 +81,14 @@ public sealed partial class MainWindow : Window
             presenter.IsMinimizable = false;
         }
 
-        int exStyle = GetWindowLong(_hwnd, GWL_EXSTYLE);
-        SetWindowLong(_hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
+        // Layered so the whole window (including the acrylic backdrop) can fade in and out.
+        int exStyle = WindowChromeHelper.GetWindowLong(_hwnd, WindowChromeHelper.GWL_EXSTYLE);
+        WindowChromeHelper.SetWindowLong(
+            _hwnd,
+            WindowChromeHelper.GWL_EXSTYLE,
+            exStyle | WindowChromeHelper.WS_EX_TOOLWINDOW | WindowChromeHelper.WS_EX_LAYERED);
+        WindowChromeHelper.ApplyFramelessDarkChrome(_hwnd);
+        _fade = new WindowFade(_hwnd, DispatcherQueue, 0);
 
         _appWindow.Closing += (_, e) =>
         {
@@ -84,38 +105,122 @@ public sealed partial class MainWindow : Window
             {
                 HidePanel();
             }
+            else if (e.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                WindowChromeHelper.ReassertNoBorder(_hwnd);
+            }
         };
+
+        // Sections that appear/disappear fade and slide instead of popping.
+        Motion.EnableTranslation(RootContent);
+        Motion.UseImplicitVisibility(StageEditorPanel);
+        Motion.UseImplicitVisibility(PreferencesPanel);
+        Motion.UseImplicitVisibility(StatusBanner, 6f);
+        Motion.UseImplicitVisibility(StageEditorErrorBanner, 6f);
 
         BuildPollingRateButtons([125, 500, 1000]);
         ApplyLocalization();
         LoadPreferencesIntoUi();
         UpdateSnapshot(_app.Monitor.Snapshot);
         ShowWindow(_hwnd, SW_HIDE);
+        RootGrid.Loaded += (_, _) => ButtonMotion.AttachTree(RootGrid);
+    }
+
+    private double MeasureTargetLogicalHeight()
+    {
+        double scale = WindowChromeHelper.GetScaleFactor(_hwnd);
+        var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+        var work = display.WorkArea;
+        double maxLogicalHeight = Math.Max(MinPanelLogicalHeight, (work.Height / scale) - 24);
+
+        RootContent.Measure(new Size(PanelLogicalWidth, double.PositiveInfinity));
+        return Math.Clamp(Math.Ceiling(RootContent.DesiredSize.Height) + 2, MinPanelLogicalHeight, maxLogicalHeight);
+    }
+
+    private void ApplyWindowBounds(double logicalHeight)
+    {
+        double scale = WindowChromeHelper.GetScaleFactor(_hwnd);
+        var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+        var work = display.WorkArea;
+
+        int physWidth = (int)Math.Round(PanelLogicalWidth * scale);
+        int physHeight = (int)Math.Round(logicalHeight * scale);
+        int margin = (int)Math.Round(12 * scale);
+
+        int x = work.X + work.Width - physWidth - margin;
+        int y = work.Y + work.Height - physHeight - margin;
+
+        WindowChromeHelper.SetWindowPos(
+            _hwnd,
+            IntPtr.Zero,
+            x,
+            y,
+            physWidth,
+            physHeight,
+            WindowChromeHelper.SWP_NOZORDER | WindowChromeHelper.SWP_NOACTIVATE);
+    }
+
+    private void UpdatePanelHeight(bool animate)
+    {
+        double target = MeasureTargetLogicalHeight();
+
+        if (!animate || !Visible)
+        {
+            _currentLogicalHeight = target;
+            _targetLogicalHeight = target;
+            ApplyWindowBounds(target);
+            return;
+        }
+
+        if (Math.Abs(target - _targetLogicalHeight) <= 2.0)
+            return;
+
+        // Snap the window once (per-frame SetWindowPos on an acrylic window stutters),
+        // then glide the content on the compositor thread.
+        double delta = target - _currentLogicalHeight;
+        _currentLogicalHeight = target;
+        _targetLogicalHeight = target;
+        ApplyWindowBounds(target);
+
+        if (delta > 0)
+            Motion.SlideFade(RootContent, (float)delta, 0f, 0.55f, 1f, 280, enter: true);
+        else
+            Motion.SlideFade(RootContent, 0f, 0f, 0.7f, 1f, 220, enter: true);
     }
 
     public void ShowNearTray()
     {
-        var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
-        var work = display.WorkArea;
-        int x = work.X + work.Width - PanelWidth - 12;
-        int y = work.Y + work.Height - PanelHeight - 12;
-
-        _appWindow.MoveAndResize(new RectInt32(x, y, PanelWidth, PanelHeight));
         Visible = true;
-        ShowWindow(_hwnd, SW_SHOW);
-        SetForegroundWindow(_hwnd);
         UpdateSnapshot(_app.Monitor.Snapshot);
+        UpdatePanelHeight(animate: false);
+
+        _fade.SetAlpha(0);
+        ShowWindow(_hwnd, SW_SHOW);
+        WindowChromeHelper.ReassertNoBorder(_hwnd);
+        SetForegroundWindow(_hwnd);
+
+        _fade.To(255, ShowFadeMs);
+        Motion.Entrance(RootContent.Children);
     }
 
     public void HidePanel()
     {
+        if (!Visible) return;
+
         Visible = false;
         StageEditorPanel.Visibility = Visibility.Collapsed;
-        ShowWindow(_hwnd, SW_HIDE);
+        StageEditorErrorBanner.Visibility = Visibility.Collapsed;
+        UpdateHeaderButtonStates();
+
+        _fade.To(0, HideFadeMs, () =>
+        {
+            if (!Visible) ShowWindow(_hwnd, SW_HIDE);
+        });
     }
 
     public void ForceClose()
     {
+        _fade.Cancel();
         _allowClose = true;
         Close();
     }
@@ -135,9 +240,9 @@ public sealed partial class MainWindow : Window
         CancelStagesButton.Content = loc.Get("panel.cancel");
         PrefsHeaderText.Text = loc.Get("panel.settings.title");
         LanguageLabelText.Text = loc.Get("panel.settings.language");
-        DpiOsdToggle.Header = loc.Get("panel.settings.dpiOsd");
-        LowBatteryOsdToggle.Header = loc.Get("panel.settings.lowBatteryOsd");
-        AllowWritesToggle.Header = loc.Get("panel.settings.allowHardwareWrites");
+        DpiOsdLabelText.Text = loc.Get("panel.settings.dpiOsd");
+        LowBatteryOsdLabelText.Text = loc.Get("panel.settings.lowBatteryOsd");
+        AllowWritesLabelText.Text = loc.Get("panel.settings.allowHardwareWrites");
         LowThresholdLabelText.Text = loc.Get("panel.settings.lowBatteryThreshold");
 
         ToolTipService.SetToolTip(RefreshButton, loc.Get("panel.refresh"));
@@ -198,6 +303,21 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>The header toggles are real ToggleButtons; the system checked-state visuals do the rest.</summary>
+    private void UpdateHeaderButtonStates()
+    {
+        EditStagesButton.IsChecked = StageEditorPanel.Visibility == Visibility.Visible;
+        PrefsToggleButton.IsChecked = PreferencesPanel.Visibility == Visibility.Visible;
+    }
+
+    private void SetText(TextBlock block, string text)
+    {
+        if (block.Text == text) return;
+        bool hadValue = block.Text.Length > 0 && !block.Text.StartsWith("--");
+        block.Text = text;
+        if (Visible && hadValue && !text.StartsWith("--")) Motion.Pulse(block, 0.94f);
+    }
+
     public void UpdateSnapshot(MouseSnapshot snap)
     {
         var loc = _app.Loc;
@@ -205,30 +325,53 @@ public sealed partial class MainWindow : Window
 
         DeviceTitleText.Text = snap.Device?.ShortName ?? loc.Get("app.title");
 
+        bool isLowBattery = snap.Connected && snap.Battery >= 0 && snap.Battery <= cfg.LowBatteryThreshold;
+        bool isWarnBattery = snap.Connected && snap.Battery > cfg.LowBatteryThreshold && snap.Battery <= 25;
+
+        Color badgeTint, badgeStroke, badgeInk;
+        if (!snap.Connected)
+        {
+            (badgeTint, badgeStroke, badgeInk) = (MutedGrayTint, CardStrokeDefault, MutedGray);
+            ConnectionSubText.Text = loc.Get("panel.status.disconnected");
+        }
+        else if (isLowBattery)
+        {
+            (badgeTint, badgeStroke, badgeInk) = (DangerRedTint, DangerRedStroke, DangerRed);
+            ConnectionSubText.Text = loc.Get("osd.lowBattery");
+        }
+        else
+        {
+            (badgeTint, badgeStroke, badgeInk) = (RazerGreenTint, RazerGreenStroke, RazerGreen);
+            ConnectionSubText.Text = snap.PollingRateHz > 0 ? $"{snap.PollingRateHz} Hz" : loc.Get("app.title");
+        }
+        DeviceBadge.Background = Motion.ColorTo(DeviceBadge.Background, badgeTint);
+        DeviceBadge.BorderBrush = Motion.ColorTo(DeviceBadge.BorderBrush, badgeStroke);
+        DeviceBadgeIcon.Foreground = Motion.ColorTo(DeviceBadgeIcon.Foreground, badgeInk);
+        ConnectionDot.Fill = Motion.ColorTo(ConnectionDot.Fill, badgeInk);
+
         if (snap.Connected && snap.Battery >= 0)
         {
-            BatteryValueText.Text = $"{snap.Battery}%";
-            BatteryBar.Value = snap.Battery;
-            var barColor = snap.Battery <= cfg.LowBatteryThreshold
-                ? Color.FromArgb(255, 232, 76, 61)
-                : snap.Battery <= 25
-                    ? Color.FromArgb(255, 243, 156, 18)
-                    : Color.FromArgb(255, 68, 214, 44);
-            BatteryBar.Foreground = new SolidColorBrush(barColor);
+            SetText(BatteryValueText, $"{snap.Battery}%");
+            Motion.ValueTo(BatteryBar, snap.Battery);
+
+            var accentColor = isLowBattery ? DangerRed : isWarnBattery ? WarningAmber : RazerGreen;
+            BatteryBar.Foreground = Motion.ColorTo(BatteryBar.Foreground, accentColor);
+            BatteryGlyph.Foreground = Motion.ColorTo(BatteryGlyph.Foreground, accentColor);
+            BatteryGlyph.Glyph = isLowBattery ? "\uEBA0" : "\uE83F";
+            BatteryCard.BorderBrush = Motion.ColorTo(BatteryCard.BorderBrush, isLowBattery ? DangerRedStroke : CardStrokeDefault);
         }
         else
         {
             BatteryValueText.Text = "--";
-            BatteryBar.Value = 0;
+            Motion.ValueTo(BatteryBar, 0);
+            BatteryBar.Foreground = Motion.ColorTo(BatteryBar.Foreground, MutedGray);
+            BatteryGlyph.Foreground = Motion.ColorTo(BatteryGlyph.Foreground, MutedGray);
+            BatteryGlyph.Glyph = "\uE83F";
+            BatteryCard.BorderBrush = Motion.ColorTo(BatteryCard.BorderBrush, CardStrokeDefault);
         }
 
-        DpiValueText.Text = snap.Connected && snap.Dpi.IsValid()
-            ? snap.Dpi.Format()
-            : "-- DPI";
-
-        PollingRateValueText.Text = snap.Connected && snap.PollingRateHz > 0
-            ? $"{snap.PollingRateHz} Hz"
-            : "-- Hz";
+        SetText(DpiValueText, snap.Connected && snap.Dpi.IsValid() ? snap.Dpi.Format() : "-- DPI");
+        SetText(PollingRateValueText, snap.Connected && snap.PollingRateHz > 0 ? $"{snap.PollingRateHz} Hz" : "-- Hz");
 
         var values = snap.Stages.Values;
         if (!_renderedStages.SequenceEqual(values))
@@ -238,61 +381,81 @@ public sealed partial class MainWindow : Window
 
         bool pending = snap.WriteState == HardwareWriteState.Pending;
         bool canWrite = snap.Connected && cfg.AllowHardwareWrites && !pending;
-        int activeDpi = snap.Dpi.X == snap.Dpi.Y ? snap.Dpi.X : -1;
+        _activeDpi = snap.Connected && snap.Dpi.X == snap.Dpi.Y ? snap.Dpi.X : -1;
+        _activeHz = snap.Connected ? snap.PollingRateHz : -1;
+        int activeStageIndex = -1;
 
         for (int i = 0; i < _stageButtons.Count; i++)
         {
             var btn = _stageButtons[i];
-            int dpi = (int)btn.Tag;
-            bool selected = snap.Connected && dpi == activeDpi;
+            bool selected = (int)btn.Tag == _activeDpi;
+            if (selected) activeStageIndex = i;
             btn.IsEnabled = canWrite;
-            btn.Background = new SolidColorBrush(selected
-                ? Color.FromArgb(255, 68, 214, 44)
-                : Color.FromArgb(40, 255, 255, 255));
-            btn.Foreground = new SolidColorBrush(selected
-                ? Color.FromArgb(255, 16, 16, 16)
-                : Colors.White);
+            btn.IsChecked = selected;
         }
 
-        for (int i = 0; i < _pollButtons.Count; i++)
+        SetText(ActiveStageBadgeText, activeStageIndex >= 0
+            ? loc.Format("panel.stage", activeStageIndex + 1)
+            : string.Empty);
+
+        foreach (var btn in _pollButtons)
         {
-            var btn = _pollButtons[i];
-            int hz = (int)btn.Tag;
-            bool selected = snap.Connected && snap.PollingRateHz == hz;
             btn.IsEnabled = canWrite && snap.PollingRateHz > 0;
-            btn.Background = new SolidColorBrush(selected
-                ? Color.FromArgb(255, 68, 214, 44)
-                : Color.FromArgb(40, 255, 255, 255));
-            btn.Foreground = new SolidColorBrush(selected
-                ? Color.FromArgb(255, 16, 16, 16)
-                : Colors.White);
+            btn.IsChecked = (int)btn.Tag == _activeHz;
         }
 
         EditStagesButton.IsEnabled = snap.Connected && snap.Stages.IsHardware && cfg.AllowHardwareWrites && !pending;
+        BusyBar.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
 
-        // Status message
         string status = "";
-        if (!snap.Connected) status = loc.Get("panel.status.disconnected");
+        bool isWarning = false;
+        if (!snap.Connected)
+        {
+            status = loc.Get("panel.status.disconnected");
+            isWarning = true;
+        }
         else if (pending) status = "";
-        else if (snap.WriteState == HardwareWriteState.DpiNotConfirmed) status = loc.Get("panel.status.dpiNotConfirmed");
-        else if (snap.WriteState == HardwareWriteState.StageNotConfirmed) status = loc.Get("panel.status.stageNotConfirmed");
-        else if (snap.WriteState == HardwareWriteState.PollRateNotConfirmed) status = loc.Get("panel.status.pollNotConfirmed");
+        else if (snap.WriteState == HardwareWriteState.DpiNotConfirmed) { status = loc.Get("panel.status.dpiNotConfirmed"); isWarning = true; }
+        else if (snap.WriteState == HardwareWriteState.StageNotConfirmed) { status = loc.Get("panel.status.stageNotConfirmed"); isWarning = true; }
+        else if (snap.WriteState == HardwareWriteState.PollRateNotConfirmed) { status = loc.Get("panel.status.pollNotConfirmed"); isWarning = true; }
         else if (values.Length == 0) status = loc.Get("panel.status.noStages");
         else if (cfg.DpiStagesAuto && !snap.Stages.IsHardware) status = loc.Get("panel.status.fallbackStages");
-        else if (activeDpi < 0 && snap.Dpi.X > 0 && snap.Dpi.Y > 0) status = loc.Get("panel.status.outsideStages");
+        else if (_activeDpi < 0 && snap.Dpi.X > 0 && snap.Dpi.Y > 0) status = loc.Get("panel.status.outsideStages");
 
         if (snap.Connected && !cfg.AllowHardwareWrites && !pending &&
             snap.WriteState is not (HardwareWriteState.DpiNotConfirmed or HardwareWriteState.StageNotConfirmed or HardwareWriteState.PollRateNotConfirmed))
         {
-            if (!string.IsNullOrEmpty(status)) status += "  |  ";
+            if (!string.IsNullOrEmpty(status)) status += "  ·  ";
             status += loc.Get("panel.status.readOnly");
         }
 
         if (snap.Connected && !pending && !snap.Dpi.IsValid() && string.IsNullOrEmpty(status))
             status = loc.Get("panel.status.waitingDpi");
 
-        StatusText.Text = status;
-        StatusText.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
+        if (!string.IsNullOrEmpty(status))
+        {
+            StatusBanner.Message = status;
+            StatusBanner.Severity = isWarning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        }
+        StatusBanner.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
+
+        UpdateHeaderButtonStates();
+        if (Visible)
+        {
+            UpdatePanelHeight(animate: true);
+        }
+    }
+
+    private ToggleButton CreateSegmentButton(string content, int tag)
+    {
+        var btn = new ToggleButton
+        {
+            Content = content,
+            Tag = tag,
+            Style = (Style)Application.Current.Resources["SegmentToggleButtonStyle"]
+        };
+        ButtonMotion.Attach(btn);
+        return btn;
     }
 
     private void RebuildStageButtons(int[] values)
@@ -306,17 +469,13 @@ public sealed partial class MainWindow : Window
         {
             StageButtonsGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             int dpi = values[i];
-            var btn = new Button
+            var btn = CreateSegmentButton(dpi.ToString(), dpi);
+            btn.Click += (_, _) =>
             {
-                Content = dpi.ToString(),
-                Tag = dpi,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(4, 7, 4, 7),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(0),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                _app.Monitor.RequestDpiChange(dpi);
+                // Selection only follows confirmed hardware state, never the optimistic click.
+                btn.IsChecked = dpi == _activeDpi;
             };
-            btn.Click += (_, _) => _app.Monitor.RequestDpiChange(dpi);
             Grid.SetColumn(btn, i);
             StageButtonsGrid.Children.Add(btn);
             _stageButtons.Add(btn);
@@ -331,30 +490,31 @@ public sealed partial class MainWindow : Window
         for (int i = 0; i < rates.Length; i++)
         {
             int hz = rates[i];
-            var btn = new Button
+            var btn = CreateSegmentButton($"{hz} Hz", hz);
+            btn.Click += (_, _) =>
             {
-                Content = $"{hz} Hz",
-                Tag = hz,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(4, 7, 4, 7),
-                CornerRadius = new CornerRadius(8),
-                BorderThickness = new Thickness(0),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                _app.Monitor.RequestPollingRateChange(hz);
+                btn.IsChecked = hz == _activeHz;
             };
-            btn.Click += (_, _) => _app.Monitor.RequestPollingRateChange(hz);
             Grid.SetColumn(btn, i);
             PollingRateGrid.Children.Add(btn);
             _pollButtons.Add(btn);
         }
     }
 
-    private void OnRefreshClick(object sender, RoutedEventArgs e) => _app.Monitor.RequestRefresh();
+    private void OnRefreshClick(object sender, RoutedEventArgs e)
+    {
+        Motion.Spin(RefreshIcon);
+        _app.Monitor.RequestRefresh();
+    }
 
     private void OnPrefsToggleClick(object sender, RoutedEventArgs e)
     {
         PreferencesPanel.Visibility = PreferencesPanel.Visibility == Visibility.Visible
             ? Visibility.Collapsed
             : Visibility.Visible;
+        UpdateHeaderButtonStates();
+        if (Visible) UpdatePanelHeight(animate: true);
     }
 
     private void OnEditStagesClick(object sender, RoutedEventArgs e)
@@ -362,34 +522,47 @@ public sealed partial class MainWindow : Window
         if (StageEditorPanel.Visibility == Visibility.Visible)
         {
             StageEditorPanel.Visibility = Visibility.Collapsed;
+            UpdateHeaderButtonStates();
+            if (Visible) UpdatePanelHeight(animate: true);
             return;
         }
 
         var snap = _app.Monitor.Snapshot;
         if (!snap.Stages.IsHardware || snap.Stages.Values.Length == 0)
+        {
+            UpdateHeaderButtonStates();
             return;
+        }
 
         _editingBefore = snap.Stages.Values.ToArray();
         _stageInputBoxes.Clear();
         StageEditorInputs.Children.Clear();
-        StageEditorErrorText.Visibility = Visibility.Collapsed;
+        StageEditorErrorBanner.Visibility = Visibility.Collapsed;
 
         for (int i = 0; i < _editingBefore.Length; i++)
         {
             var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             var label = new TextBlock
             {
                 Text = _app.Loc.Format("panel.stage", i + 1),
                 FontSize = 12,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextSecondaryBrush"],
                 VerticalAlignment = VerticalAlignment.Center
             };
-            var box = new TextBox
+            var box = new NumberBox
             {
-                Text = _editingBefore[i].ToString(),
-                MaxLength = 5
+                Value = _editingBefore[i],
+                Minimum = 100,
+                Maximum = 14000,
+                SmallChange = 50,
+                LargeChange = 400,
+                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+                ValidationMode = NumberBoxValidationMode.InvalidInputOverwritten,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                CornerRadius = new CornerRadius(7)
             };
             Grid.SetColumn(box, 1);
             row.Children.Add(label);
@@ -399,12 +572,17 @@ public sealed partial class MainWindow : Window
         }
 
         StageEditorPanel.Visibility = Visibility.Visible;
+        Motion.Entrance(StageEditorInputs.Children, 8f, 40);
+        UpdateHeaderButtonStates();
+        if (Visible) UpdatePanelHeight(animate: true);
     }
 
     private void OnCancelStagesClick(object sender, RoutedEventArgs e)
     {
         StageEditorPanel.Visibility = Visibility.Collapsed;
-        StageEditorErrorText.Visibility = Visibility.Collapsed;
+        StageEditorErrorBanner.Visibility = Visibility.Collapsed;
+        UpdateHeaderButtonStates();
+        if (Visible) UpdatePanelHeight(animate: true);
     }
 
     private void OnSaveStagesClick(object sender, RoutedEventArgs e)
@@ -413,19 +591,24 @@ public sealed partial class MainWindow : Window
         var seen = new HashSet<int>();
         for (int i = 0; i < _stageInputBoxes.Count; i++)
         {
-            if (!int.TryParse(_stageInputBoxes[i].Text.Trim(), out int v) ||
-                v < 100 || v > 14000 || !seen.Add(v))
+            double raw = _stageInputBoxes[i].Value;
+            int v = double.IsNaN(raw) ? -1 : (int)Math.Round(raw);
+            if (v < 100 || v > 14000 || !seen.Add(v))
             {
-                StageEditorErrorText.Text = _app.Loc.Get("panel.editInvalid");
-                StageEditorErrorText.Visibility = Visibility.Visible;
+                StageEditorErrorBanner.Message = _app.Loc.Get("panel.editInvalid");
+                StageEditorErrorBanner.Visibility = Visibility.Visible;
                 _stageInputBoxes[i].Focus(FocusState.Programmatic);
+                Motion.Pulse(_stageInputBoxes[i], 0.96f);
+                if (Visible) UpdatePanelHeight(animate: true);
                 return;
             }
             values[i] = v;
         }
 
         StageEditorPanel.Visibility = Visibility.Collapsed;
-        StageEditorErrorText.Visibility = Visibility.Collapsed;
+        StageEditorErrorBanner.Visibility = Visibility.Collapsed;
+        UpdateHeaderButtonStates();
+        UpdatePanelHeight(animate: true);
         _app.Monitor.RequestStageEdit(new StageEditRequest(_editingBefore, values));
     }
 

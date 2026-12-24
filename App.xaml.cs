@@ -19,10 +19,21 @@ public partial class App : Application
     private TaskbarIcon? _trayIcon;
     private IntPtr _currentIconHandle;
 
-    private MenuFlyoutItem? _menuOpen;
-    private MenuFlyoutItem? _menuRefresh;
-    private MenuFlyoutSubItem? _menuLanguage;
-    private MenuFlyoutItem? _menuExit;
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+
+    [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool AppendMenuW(IntPtr h, uint flags, UIntPtr id, string? text);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")]
+    private static extern int TrackPopupMenuEx(IntPtr h, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
+
+    private const uint MF_STRING = 0, MF_CHECKED = 8, MF_POPUP = 0x10, MF_SEPARATOR = 0x800;
+    private const uint TPM_RIGHTBUTTON = 2, TPM_BOTTOMALIGN = 0x20, TPM_RETURNCMD = 0x100;
 
     private MainWindow? _panelWindow;
     private OsdWindow? _osdWindow;
@@ -67,63 +78,57 @@ public partial class App : Application
 
     private void InitializeTrayIcon()
     {
-        var menu = new MenuFlyout();
-
-        _menuOpen = new MenuFlyoutItem { Text = Loc.Get("tray.menu.open") };
-        _menuOpen.Click += (_, _) => TogglePanel();
-
-        _menuRefresh = new MenuFlyoutItem { Text = Loc.Get("tray.menu.refresh") };
-        _menuRefresh.Click += (_, _) => Monitor.RequestRefresh();
-
-        _menuLanguage = new MenuFlyoutSubItem { Text = Loc.Get("tray.menu.language") };
-        RebuildLanguageMenu();
-
-        _menuExit = new MenuFlyoutItem { Text = Loc.Get("tray.menu.exit") };
-        _menuExit.Click += (_, _) => ShutdownApp();
-
-        menu.Items.Add(_menuOpen);
-        menu.Items.Add(_menuRefresh);
-        menu.Items.Add(_menuLanguage);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(_menuExit);
-
         _trayIcon = new TaskbarIcon
         {
-            ToolTipText = Loc.Get("app.title"),
-            ContextMenuMode = ContextMenuMode.SecondWindow,
-            ContextFlyout = menu
+            ToolTipText = Loc.Get("app.title")
         };
 
         _trayIcon.LeftClickCommand = new SimpleCommand(TogglePanel);
+        _trayIcon.RightClickCommand = new SimpleCommand(ShowTrayMenu);
         _trayIcon.ForceCreate();
     }
 
-    private void RebuildLanguageMenu()
+    // Native popup menu: Windows positions it so it never overlaps the taskbar or leaves the screen.
+    private void ShowTrayMenu()
     {
-        if (_menuLanguage == null) return;
-        _menuLanguage.Text = Loc.Get("tray.menu.language");
-        _menuLanguage.Items.Clear();
-
-        var autoItem = new ToggleMenuFlyoutItem
+        _dispatcher?.TryEnqueue(() =>
         {
-            Text = Loc.Get("tray.menu.langAuto"),
-            IsChecked = string.Equals(Loc.ConfiguredLanguage, "auto", StringComparison.OrdinalIgnoreCase)
-        };
-        autoItem.Click += (_, _) => SetLanguage("auto");
-        _menuLanguage.Items.Add(autoItem);
-        _menuLanguage.Items.Add(new MenuFlyoutSeparator());
+            var owner = _panelWindow?.Handle ?? IntPtr.Zero;
+            if (owner == IntPtr.Zero) return;
 
-        foreach (var option in Loc.GetAvailableLanguages())
-        {
-            var code = option.Code;
-            var item = new ToggleMenuFlyoutItem
+            var langs = Loc.GetAvailableLanguages().ToList();
+            var sub = CreatePopupMenu();
+            bool auto = string.Equals(Loc.ConfiguredLanguage, "auto", StringComparison.OrdinalIgnoreCase);
+            AppendMenuW(sub, MF_STRING | (auto ? MF_CHECKED : 0), 100, Loc.Get("tray.menu.langAuto"));
+            AppendMenuW(sub, MF_SEPARATOR, 0, null);
+            for (int i = 0; i < langs.Count; i++)
             {
-                Text = option.DisplayName,
-                IsChecked = string.Equals(Loc.ConfiguredLanguage, code, StringComparison.OrdinalIgnoreCase)
-            };
-            item.Click += (_, _) => SetLanguage(code);
-            _menuLanguage.Items.Add(item);
-        }
+                bool on = string.Equals(Loc.ConfiguredLanguage, langs[i].Code, StringComparison.OrdinalIgnoreCase);
+                AppendMenuW(sub, MF_STRING | (on ? MF_CHECKED : 0), (UIntPtr)(101 + i), langs[i].DisplayName);
+            }
+
+            var menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1, Loc.Get("tray.menu.open"));
+            AppendMenuW(menu, MF_STRING, 2, Loc.Get("tray.menu.refresh"));
+            AppendMenuW(menu, MF_POPUP, (UIntPtr)(ulong)sub, Loc.Get("tray.menu.language"));
+            AppendMenuW(menu, MF_SEPARATOR, 0, null);
+            AppendMenuW(menu, MF_STRING, 3, Loc.Get("tray.menu.exit"));
+
+            GetCursorPos(out var pt);
+            SetForegroundWindow(owner);
+            int cmd = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.X, pt.Y, owner, IntPtr.Zero);
+            PostMessageW(owner, 0, IntPtr.Zero, IntPtr.Zero);
+            DestroyMenu(menu);
+
+            switch (cmd)
+            {
+                case 1: TogglePanel(); break;
+                case 2: Monitor.RequestRefresh(); break;
+                case 3: ShutdownApp(); break;
+                case 100: SetLanguage("auto"); break;
+                case >= 101 when cmd - 101 < langs.Count: SetLanguage(langs[cmd - 101].Code); break;
+            }
+        });
     }
 
     public void SetLanguage(string code)
@@ -150,10 +155,6 @@ public partial class App : Application
     {
         _dispatcher?.TryEnqueue(() =>
         {
-            if (_menuOpen != null) _menuOpen.Text = Loc.Get("tray.menu.open");
-            if (_menuRefresh != null) _menuRefresh.Text = Loc.Get("tray.menu.refresh");
-            if (_menuExit != null) _menuExit.Text = Loc.Get("tray.menu.exit");
-            RebuildLanguageMenu();
             UpdateTrayVisual(Monitor.Snapshot);
             _panelWindow?.ApplyLocalization();
         });

@@ -1,232 +1,421 @@
 <Window
     x:Class="RazerMouseControl.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:animatedvisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals">
     <Window.SystemBackdrop>
         <DesktopAcrylicBackdrop />
     </Window.SystemBackdrop>
 
-    <Border
-        Padding="16,14"
-        CornerRadius="12"
-        Background="Transparent">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="12">
+    <Grid
+        x:Name="RootGrid"
+        Background="#EB141418">
+        <!-- Subtle top highlight hairline -->
+        <Border
+            Height="1"
+            VerticalAlignment="Top"
+            Background="#1FFFFFFF" />
+
+        <!-- Indeterminate progress shown while a hardware write is pending -->
+        <ProgressBar
+            x:Name="BusyBar"
+            VerticalAlignment="Top"
+            IsIndeterminate="True"
+            Visibility="Collapsed" />
+
+        <ScrollViewer
+            x:Name="PanelScrollViewer"
+            VerticalScrollBarVisibility="Auto"
+            HorizontalScrollBarVisibility="Disabled">
+            <StackPanel
+                x:Name="RootContent"
+                Padding="16,15,16,15"
+                Spacing="13">
+
                 <!-- Header -->
-                <Grid>
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Name="DeviceTitleText"
-                        Text="Razer Mouse Control"
-                        FontSize="15"
-                        FontWeight="SemiBold"
-                        VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
-                        <Button
+
+                    <!-- Device Icon Badge -->
+                    <Border
+                        x:Name="DeviceBadge"
+                        Width="36"
+                        Height="36"
+                        CornerRadius="10"
+                        Background="{StaticResource RazerGreenTintBrush}"
+                        BorderBrush="#3344D62C"
+                        BorderThickness="1"
+                        VerticalAlignment="Center">
+                        <FontIcon
+                            x:Name="DeviceBadgeIcon"
+                            Glyph="&#xE962;"
+                            FontSize="17"
+                            Foreground="{StaticResource RazerGreenBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center" />
+                    </Border>
+
+                    <!-- Title & Live Status -->
+                    <StackPanel
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Spacing="1">
+                        <TextBlock
+                            x:Name="DeviceTitleText"
+                            Text="Razer Mouse Control"
+                            FontSize="14.5"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            TextTrimming="CharacterEllipsis"
+                            MaxLines="1" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Ellipse
+                                x:Name="ConnectionDot"
+                                Width="6"
+                                Height="6"
+                                Fill="{StaticResource RazerGreenBrush}"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="ConnectionSubText"
+                                FontSize="11"
+                                Foreground="{StaticResource TextSecondaryBrush}"
+                                TextTrimming="CharacterEllipsis"
+                                MaxLines="1" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Action Buttons -->
+                    <StackPanel
+                        Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="2"
+                        VerticalAlignment="Center">
+                        <ToggleButton
                             x:Name="EditStagesButton"
-                            Click="OnEditStagesClick"
-                            Padding="6"
-                            Background="Transparent"
-                            BorderThickness="0">
+                            Style="{StaticResource HeaderToggleButtonStyle}"
+                            Click="OnEditStagesClick">
                             <FontIcon Glyph="&#xE70F;" FontSize="13" />
-                        </Button>
+                        </ToggleButton>
                         <Button
                             x:Name="RefreshButton"
-                            Click="OnRefreshClick"
-                            Padding="6"
-                            Background="Transparent"
-                            BorderThickness="0">
-                            <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                            Style="{StaticResource HeaderIconButtonStyle}"
+                            Click="OnRefreshClick">
+                            <FontIcon x:Name="RefreshIcon" Glyph="&#xE72C;" FontSize="13" />
                         </Button>
-                        <Button
+                        <ToggleButton
                             x:Name="PrefsToggleButton"
-                            Click="OnPrefsToggleClick"
-                            Padding="6"
-                            Background="Transparent"
-                            BorderThickness="0">
-                            <FontIcon Glyph="&#xE713;" FontSize="13" />
-                        </Button>
+                            Style="{StaticResource HeaderToggleButtonStyle}"
+                            Click="OnPrefsToggleClick">
+                            <AnimatedIcon Width="15" Height="15">
+                                <animatedvisuals:AnimatedSettingsVisualSource />
+                                <AnimatedIcon.FallbackIconSource>
+                                    <FontIconSource Glyph="&#xE713;" FontSize="13" />
+                                </AnimatedIcon.FallbackIconSource>
+                            </AnimatedIcon>
+                        </ToggleButton>
                     </StackPanel>
                 </Grid>
 
-                <!-- Battery & DPI metrics -->
-                <Grid ColumnSpacing="12">
+                <!-- Hero Metrics: Battery & DPI -->
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
+
+                    <!-- Battery Card -->
                     <Border
-                        CornerRadius="10"
-                        Padding="12,10"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        x:Name="BatteryCard"
+                        CornerRadius="12"
+                        Padding="13,11"
+                        Background="{StaticResource CardSurfaceBrush}"
+                        BorderBrush="{StaticResource CardStrokeBrush}"
                         BorderThickness="1">
-                        <StackPanel Spacing="4">
-                            <TextBlock
-                                x:Name="BatteryCaptionText"
-                                FontSize="11"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <TextBlock
+                                    x:Name="BatteryCaptionText"
+                                    Style="{StaticResource SectionLabelStyle}"
+                                    VerticalAlignment="Center" />
+                                <FontIcon
+                                    x:Name="BatteryGlyph"
+                                    Glyph="&#xE83F;"
+                                    FontSize="13"
+                                    Foreground="{StaticResource RazerGreenBrush}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock
                                 x:Name="BatteryValueText"
                                 Text="--"
-                                FontSize="24"
-                                FontWeight="SemiBold" />
+                                FontSize="26"
+                                FontWeight="Bold"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                LineHeight="30" />
                             <ProgressBar
                                 x:Name="BatteryBar"
                                 Minimum="0"
                                 Maximum="100"
                                 Value="0"
-                                Height="4"
-                                Margin="0,2,0,0" />
+                                Height="5"
+                                CornerRadius="2.5"
+                                Background="#24FFFFFF"
+                                Margin="0,1,0,0" />
                         </StackPanel>
                     </Border>
+
+                    <!-- Sensitivity Card -->
                     <Border
                         Grid.Column="1"
-                        CornerRadius="10"
-                        Padding="12,10"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        CornerRadius="12"
+                        Padding="13,11"
+                        Background="{StaticResource CardSurfaceBrush}"
+                        BorderBrush="{StaticResource CardStrokeBrush}"
                         BorderThickness="1">
-                        <StackPanel Spacing="4">
-                            <TextBlock
-                                x:Name="SensitivityCaptionText"
-                                FontSize="11"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <StackPanel Spacing="6">
+                            <Grid>
+                                <TextBlock
+                                    x:Name="SensitivityCaptionText"
+                                    Style="{StaticResource SectionLabelStyle}"
+                                    VerticalAlignment="Center" />
+                                <FontIcon
+                                    Glyph="&#xEC4A;"
+                                    FontSize="12.5"
+                                    Foreground="{StaticResource TextSecondaryBrush}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock
                                 x:Name="DpiValueText"
                                 Text="-- DPI"
-                                FontSize="20"
-                                FontWeight="SemiBold"
-                                TextWrapping="Wrap" />
+                                FontSize="21"
+                                FontWeight="Bold"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                LineHeight="26"
+                                TextWrapping="Wrap"
+                                Margin="0,3,0,0" />
                         </StackPanel>
                     </Border>
                 </Grid>
 
                 <!-- DPI Stages -->
-                <StackPanel Spacing="6">
-                    <TextBlock
-                        x:Name="StagesHeaderText"
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Grid x:Name="StageButtonsGrid" ColumnSpacing="6" />
+                <StackPanel Spacing="7">
+                    <Grid>
+                        <TextBlock
+                            x:Name="StagesHeaderText"
+                            Style="{StaticResource SectionLabelStyle}"
+                            VerticalAlignment="Center" />
+                        <TextBlock
+                            x:Name="ActiveStageBadgeText"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource RazerGreenBrush}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center" />
+                    </Grid>
+                    <Border
+                        CornerRadius="10"
+                        Padding="4"
+                        Background="{StaticResource RecessedTrackBrush}"
+                        BorderBrush="#14FFFFFF"
+                        BorderThickness="1">
+                        <Grid x:Name="StageButtonsGrid" ColumnSpacing="4" />
+                    </Border>
                 </StackPanel>
 
                 <!-- Inline DPI Stage Editor -->
                 <Border
                     x:Name="StageEditorPanel"
                     Visibility="Collapsed"
-                    CornerRadius="10"
-                    Padding="12,10"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    CornerRadius="12"
+                    Padding="13,11"
+                    Background="{StaticResource CardSurfaceBrush}"
+                    BorderBrush="{StaticResource CardStrokeBrush}"
                     BorderThickness="1">
-                    <StackPanel Spacing="8">
+                    <StackPanel Spacing="9">
                         <TextBlock
                             x:Name="StageEditorHeaderText"
                             FontSize="12"
-                            FontWeight="SemiBold" />
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource TextPrimaryBrush}" />
                         <StackPanel x:Name="StageEditorInputs" Spacing="6" />
-                        <TextBlock
-                            x:Name="StageEditorErrorText"
-                            FontSize="11"
-                            Foreground="#E84C3D"
-                            TextWrapping="Wrap"
-                            Visibility="Collapsed" />
+                        <InfoBar
+                            x:Name="StageEditorErrorBanner"
+                            Visibility="Collapsed"
+                            IsOpen="True"
+                            IsClosable="False"
+                            Severity="Error"
+                            CornerRadius="8" />
                         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                            <Button x:Name="CancelStagesButton" Click="OnCancelStagesClick" />
-                            <Button x:Name="SaveStagesButton" Click="OnSaveStagesClick" Style="{StaticResource AccentButtonStyle}" />
+                            <Button
+                                x:Name="CancelStagesButton"
+                                CornerRadius="8"
+                                Padding="12,5"
+                                Click="OnCancelStagesClick" />
+                            <Button
+                                x:Name="SaveStagesButton"
+                                Style="{StaticResource AccentButtonStyle}"
+                                CornerRadius="8"
+                                Padding="14,5"
+                                FontWeight="SemiBold"
+                                Click="OnSaveStagesClick" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- Polling Rate -->
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="7">
                     <Grid>
                         <TextBlock
                             x:Name="PollingRateCaptionText"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Style="{StaticResource SectionLabelStyle}"
+                            VerticalAlignment="Center" />
                         <TextBlock
                             x:Name="PollingRateValueText"
                             Text="-- Hz"
-                            FontSize="12"
+                            FontSize="11.5"
                             FontWeight="SemiBold"
-                            HorizontalAlignment="Right" />
+                            Foreground="{StaticResource TextPrimaryBrush}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center" />
                     </Grid>
-                    <Grid x:Name="PollingRateGrid" ColumnSpacing="6">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                    </Grid>
+                    <Border
+                        CornerRadius="10"
+                        Padding="4"
+                        Background="{StaticResource RecessedTrackBrush}"
+                        BorderBrush="#14FFFFFF"
+                        BorderThickness="1">
+                        <Grid x:Name="PollingRateGrid" ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                    </Border>
                 </StackPanel>
 
                 <!-- Preferences -->
                 <Border
                     x:Name="PreferencesPanel"
                     Visibility="Collapsed"
-                    CornerRadius="10"
-                    Padding="12,10"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    CornerRadius="12"
+                    Padding="13,11"
+                    Background="{StaticResource CardSurfaceBrush}"
+                    BorderBrush="{StaticResource CardStrokeBrush}"
                     BorderThickness="1">
-                    <StackPanel Spacing="8">
+                    <StackPanel Spacing="9">
                         <TextBlock
                             x:Name="PrefsHeaderText"
-                            FontSize="12"
-                            FontWeight="SemiBold" />
+                            Style="{StaticResource SectionLabelStyle}" />
+
+                        <!-- Language -->
                         <Grid>
                             <TextBlock
                                 x:Name="LanguageLabelText"
-                                FontSize="12"
+                                FontSize="12.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
                                 VerticalAlignment="Center" />
                             <ComboBox
                                 x:Name="LanguageCombo"
                                 HorizontalAlignment="Right"
-                                MinWidth="130"
+                                MinWidth="132"
+                                CornerRadius="8"
+                                FontSize="12"
                                 SelectionChanged="OnLanguageSelectionChanged" />
                         </Grid>
-                        <ToggleSwitch
-                            x:Name="DpiOsdToggle"
-                            FontSize="12"
-                            Toggled="OnPreferenceToggled" />
-                        <ToggleSwitch
-                            x:Name="LowBatteryOsdToggle"
-                            FontSize="12"
-                            Toggled="OnPreferenceToggled" />
-                        <ToggleSwitch
-                            x:Name="AllowWritesToggle"
-                            FontSize="12"
-                            Toggled="OnPreferenceToggled" />
+
+                        <Border Height="1" Background="{StaticResource SubtleDividerBrush}" />
+
+                        <!-- DPI OSD Toggle -->
+                        <Grid>
+                            <TextBlock
+                                x:Name="DpiOsdLabelText"
+                                FontSize="12.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center"
+                                TextWrapping="Wrap"
+                                Margin="0,0,12,0" />
+                            <ToggleSwitch
+                                x:Name="DpiOsdToggle"
+                                HorizontalAlignment="Right"
+                                MinWidth="0"
+                                OnContent=""
+                                OffContent=""
+                                Toggled="OnPreferenceToggled" />
+                        </Grid>
+
+                        <!-- Low Battery OSD Toggle -->
+                        <Grid>
+                            <TextBlock
+                                x:Name="LowBatteryOsdLabelText"
+                                FontSize="12.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center"
+                                TextWrapping="Wrap"
+                                Margin="0,0,12,0" />
+                            <ToggleSwitch
+                                x:Name="LowBatteryOsdToggle"
+                                HorizontalAlignment="Right"
+                                MinWidth="0"
+                                OnContent=""
+                                OffContent=""
+                                Toggled="OnPreferenceToggled" />
+                        </Grid>
+
+                        <!-- Allow Hardware Writes Toggle -->
+                        <Grid>
+                            <TextBlock
+                                x:Name="AllowWritesLabelText"
+                                FontSize="12.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
+                                VerticalAlignment="Center"
+                                TextWrapping="Wrap"
+                                Margin="0,0,12,0" />
+                            <ToggleSwitch
+                                x:Name="AllowWritesToggle"
+                                HorizontalAlignment="Right"
+                                MinWidth="0"
+                                OnContent=""
+                                OffContent=""
+                                Toggled="OnPreferenceToggled" />
+                        </Grid>
+
+                        <Border Height="1" Background="{StaticResource SubtleDividerBrush}" />
+
+                        <!-- Low Battery Threshold -->
                         <Grid>
                             <TextBlock
                                 x:Name="LowThresholdLabelText"
-                                FontSize="12"
+                                FontSize="12.5"
+                                Foreground="{StaticResource TextPrimaryBrush}"
                                 VerticalAlignment="Center" />
                             <NumberBox
                                 x:Name="LowThresholdBox"
                                 HorizontalAlignment="Right"
-                                Width="90"
+                                Width="96"
                                 Minimum="1"
                                 Maximum="100"
                                 SpinButtonPlacementMode="Compact"
+                                CornerRadius="8"
                                 ValueChanged="OnLowThresholdChanged" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
-                <!-- Status -->
-                <TextBlock
-                    x:Name="StatusText"
-                    FontSize="11"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    TextWrapping="Wrap"
-                    Visibility="Collapsed" />
+                <!-- Status Banner -->
+                <InfoBar
+                    x:Name="StatusBanner"
+                    Visibility="Collapsed"
+                    IsOpen="True"
+                    IsClosable="False"
+                    Severity="Informational"
+                    CornerRadius="9" />
             </StackPanel>
         </ScrollViewer>
-    </Border>
+    </Grid>
 </Window>

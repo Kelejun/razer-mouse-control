@@ -3,11 +3,11 @@ namespace RazerMouseControl.Models;
 public sealed class AppSettings
 {
     public string Language { get; set; } = "auto";
-    public int RefreshIntervalSeconds { get; set; } = 300;
-    public int ReconnectIntervalSeconds { get; set; } = 3;
+    public int RefreshIntervalSeconds { get; set; } = 30;
+    public int ReconnectIntervalSeconds { get; set; } = 2;
     public int LowBatteryThreshold { get; set; } = 15;
     public bool DpiMonitoring { get; set; } = true;
-    public int DpiPollIntervalMs { get; set; } = 200;
+    public int DpiPollIntervalMs { get; set; } = 150;
     public bool AdaptiveDpi { get; set; } = true;
     public bool DpiOsdEnabled { get; set; } = true;
     public int DpiOsdDurationSeconds { get; set; } = 3;

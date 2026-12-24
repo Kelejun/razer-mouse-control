@@ -40,6 +40,6 @@
   "panel.settings.lowBatteryThreshold": "低电量阈值 (%)",
   "panel.settings.allowHardwareWrites": "允许修改 DPI 与回报率",
   "osd.sensitivity": "鼠标灵敏度",
-  "osd.lowBattery": "电量低",
+  "osd.lowBattery": "鼠标电量低",
   "osd.lowBatteryDetail": "请尽快更换鼠标电池。"
 }
